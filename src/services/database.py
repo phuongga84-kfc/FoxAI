@@ -1,5 +1,7 @@
 import os
 import re
+import unicodedata
+from datetime import datetime, timezone
 
 from dotenv import load_dotenv
 from pymongo import AsyncMongoClient
@@ -60,8 +62,116 @@ async def get_students_by_class(class_id: str):
 
 
 def _normalize_class_name(value: str) -> str:
-    """Chuẩn hóa tên lớp và tên kênh, ví dụ CNTT-K4B thành cnttk4b."""
-    return re.sub(r"[^a-z0-9]", "", value.casefold())
+    """Chuẩn hóa tên lớp/kênh và tên người, bỏ dấu và ký tự phân cách."""
+    value = value.casefold().replace("đ", "d")
+    value = unicodedata.normalize("NFKD", value)
+    value = "".join(char for char in value if not unicodedata.combining(char))
+    return re.sub(r"[^a-z0-9]", "", value)
+
+
+async def find_class_by_channel(channel_name: str):
+    """Chỉ trả về lớp nếu tên kênh khớp duy nhất với tên lớp."""
+    wanted_name = _normalize_class_name(channel_name)
+    cursor = database["classrooms"].find({}, {"_id": 1, "name": 1})
+    matches = [item async for item in cursor if _normalize_class_name(item.get("name", "")) == wanted_name]
+    if len(matches) > 1:
+        return None, "ambiguous"
+    if not matches:
+        return None, "missing"
+    return matches[0], None
+
+
+async def list_funds(class_id):
+    return [item async for item in database["funds"].find({"classId": class_id}).sort("name", 1)]
+
+
+async def list_rounds(fund_id):
+    return [item async for item in database["fund_rounds"].find({"fundId": fund_id}).sort("createdAt", -1)]
+
+
+async def add_fund_transaction(fund, transaction, discord_user):
+    """Ghi giao dịch thủ công từ FoxAI vào cùng collection với website."""
+    actor_name = discord_user.display_name or discord_user.name
+    timestamp = datetime.now(timezone.utc)
+    row = {
+        "fundId": fund["_id"],
+        "classId": fund["classId"],
+        "type": transaction["type"],
+        "amount": transaction["amount"],
+        "description": transaction["description"],
+        "occurredAt": transaction["occurredAt"],
+        "actorName": actor_name,
+        "approverName": actor_name,
+        "actorSource": "FOXAI",
+        "externalActorId": str(discord_user.id),
+        "createdAt": timestamp,
+        "updatedAt": timestamp,
+    }
+    result = await database["fund_transactions"].insert_one(row)
+    row["_id"] = result.inserted_id
+    return row
+
+
+async def bulk_mark_paid(fund, round_item, payment_ids, discord_user):
+    """Đóng các khoản chưa đóng, tạo một giao dịch thu duy nhất cho mỗi khoản."""
+    from pymongo.errors import DuplicateKeyError
+
+    actor_name = discord_user.display_name or discord_user.name
+    payments = database["fund_payments"]
+    transactions = database["fund_transactions"]
+    results = {"paid": [], "already_paid": [], "failed": []}
+
+    for payment_id in payment_ids:
+        payment = await payments.find_one({
+            "_id": ObjectId(payment_id),
+            "fundId": fund["_id"],
+            "roundId": round_item["_id"],
+            "classId": fund["classId"],
+        })
+        if not payment:
+            results["failed"].append({"id": payment_id, "reason": "Không còn thấy trạng thái đóng quỹ này."})
+            continue
+        if payment.get("paid"):
+            results["already_paid"].append(payment)
+            continue
+
+        transaction = {
+            "fundId": fund["_id"],
+            "classId": fund["classId"],
+            "type": "INCOME",
+            "amount": payment["amount"],
+            "description": f"{payment['studentName']} · {round_item['name']}",
+            "occurredAt": datetime.now(timezone.utc),
+            "actorName": actor_name,
+            "approverName": actor_name,
+            "actorSource": "FOXAI",
+            "externalActorId": str(discord_user.id),
+            "sourcePaymentId": payment["_id"],
+            "createdAt": datetime.now(timezone.utc),
+            "updatedAt": datetime.now(timezone.utc),
+        }
+        try:
+            await transactions.insert_one(transaction)
+        except DuplicateKeyError:
+            # Giao dịch đã được tạo trước đó; hoàn tất trạng thái payment khi retry.
+            pass
+        except Exception as error:
+            results["failed"].append({"id": payment_id, "reason": type(error).__name__})
+            continue
+
+        try:
+            update = await payments.update_one(
+                {"_id": payment["_id"], "paid": False},
+                {"$set": {"paid": True, "paidAt": datetime.now(timezone.utc), "updatedAt": datetime.now(timezone.utc)}},
+            )
+            current = await payments.find_one({"_id": payment["_id"]})
+            if current and current.get("paid"):
+                results["paid" if update.modified_count else "already_paid"].append(current)
+            else:
+                results["failed"].append({"id": payment_id, "reason": "Không thể cập nhật trạng thái đã đóng."})
+        except Exception as error:
+            results["failed"].append({"id": payment_id, "reason": type(error).__name__})
+    return results
 
 
 async def get_students_for_channel(channel_name: str):

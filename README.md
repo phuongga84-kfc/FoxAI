@@ -11,6 +11,7 @@ FoxAI là bot Discord viết bằng Python. Bot trả lời bằng Gemini và c�
 - Có thể yêu cầu lọc theo ngày sinh, giới tính hoặc thông tin khác; cũng có thể yêu cầu toàn bộ các trường hồ sơ được hỗ trợ.
 - Giới hạn dữ liệu gửi Gemini ở tối đa 300 hồ sơ và 24.000 ký tự JSON. Nếu dữ liệu bị cắt, FoxAI báo cho Gemini rằng kết quả có thể chưa đầy đủ.
 - Chia câu trả lời dài thành nhiều tin nhắn Discord.
+- Có thể ghi giao dịch và đóng quỹ hàng loạt trong phòng Discord khớp tên lớp.
 
 ## Yêu cầu
 
@@ -97,4 +98,18 @@ src/
 
 ## Lưu ý dữ liệu
 
-MongoDB có thể chứa thông tin cá nhân của sinh viên. Nên dùng tài khoản MongoDB chỉ đọc, giới hạn quyền vào database cần thiết và chỉ cho những người phù hợp xem kênh Discord có chức năng tra cứu. Chỉ các trường đã liệt kê trong schema mới được chọn làm projection; `_id` và `classId` không được gửi cho Gemini.
+MongoDB có thể chứa thông tin cá nhân của sinh viên. Giới hạn tài khoản bot trong đúng database cần thiết và chỉ cho những người phù hợp xem kênh Discord có chức năng tra cứu. Chỉ các trường đã liệt kê trong schema mới được chọn làm projection; `_id` và `classId` không được gửi cho Gemini. Nếu không bật thao tác quỹ bên dưới, có thể dùng tài khoản chỉ đọc.
+
+### Thao tác quỹ qua Discord
+
+FoxAI dùng lại `MONGODB_URI` và `MONGODB_DATABASE` ở trên. Tài khoản MongoDB cấu hình cho bot cần quyền đọc và ghi trên database `foxlabs`, gồm các collection `classrooms`, `funds`, `fund_rounds`, `fund_payments` và `fund_transactions`. Không cấp quyền quản trị toàn cluster cho bot. FoxAI dùng UTC+7 cố định để xử lý thời gian Việt Nam, không cần cài dữ liệu timezone hệ thống.
+
+Trong phòng máy chủ Discord có tên khớp duy nhất với lớp trên website, thành viên có thể tag FoxAI hoặc trả lời tin nhắn của bot để:
+
+- Hỏi các quỹ hiện có hoặc danh sách sinh viên chưa đóng. Nếu không nêu quỹ/đợt, bot liệt kê các khoản còn thiếu trong mọi quỹ và đợt của lớp đó.
+- Yêu cầu thêm khoản thu/chi. FoxAI sẽ hỏi trường còn thiếu, hiện lại quỹ, loại, số tiền, nội dung và thời gian, rồi chờ người yêu cầu trả lời `xác nhận` hoặc `hủy`.
+- Yêu cầu đóng quỹ cho các mã sinh viên hoặc họ tên cụ thể trong một đợt. FoxAI hiện danh sách và số tiền trước; chỉ những người còn chưa đóng được cập nhật.
+
+Tên quỹ và tên đợt phải được nêu rõ. Tên sinh viên cần khớp duy nhất; nếu tên trùng thì dùng mã sinh viên. Xác nhận chỉ có hiệu lực trong 5 phút, ở đúng phòng và từ chính người đã yêu cầu. Bot không tạo/xóa quỹ hoặc đợt, không có chức năng xóa giao dịch, và không tự đóng cả lớp khi chưa có danh sách cụ thể.
+
+Các giao dịch AI được lưu ngay trong `fund_transactions`, với `actorSource: "FOXAI"`, `externalActorId` là Discord user ID, cùng tên người thao tác trong `actorName` và `approverName`. Các giao dịch phát sinh từ trạng thái đóng quỹ giữ `sourcePaymentId`, nhờ đó việc thử lại thao tác không tạo khoản thu trùng. Các yêu cầu chỉ được nhận trong máy chủ Discord, không nhận qua tin nhắn riêng.

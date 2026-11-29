@@ -1,10 +1,12 @@
 import discord
 import json
 import re
+import traceback
 from datetime import date, datetime
 
 from services.chat import get_chat, get_lock, set_chat
 from services.database import get_student_data_for_channel
+from services.fund_actions import handle_fund_message
 from services.gemini import plan_student_fields, send_message
 
 
@@ -109,6 +111,9 @@ async def on_message(bot, message):
     async with lock:
 
         try:
+            if await handle_fund_message(message, prompt):
+                return
+
             student_context = ""
             if is_student_data_request(prompt):
                 async with message.channel.typing():
@@ -183,7 +188,8 @@ async def on_message(bot, message):
 
         except Exception as e:
             print("Gemini Error:", repr(e))
+            traceback.print_exc()
 
             await message.reply(
-                "FoxAI đang gặp lỗi khi kết nối Gemini."
+                "FoxAI gặp lỗi khi xử lý yêu cầu. Bạn thử lại sau nhé."
             )
