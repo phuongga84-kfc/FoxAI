@@ -13,6 +13,10 @@ def get_chat(channel_id):
     return chat_sessions[channel_id]
 
 
+def set_chat(channel_id, chat):
+    chat_sessions[channel_id] = chat
+
+
 def get_lock(channel_id):
     return channel_locks.setdefault(
         channel_id,

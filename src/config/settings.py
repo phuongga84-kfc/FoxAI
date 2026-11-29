@@ -6,10 +6,9 @@ load_dotenv()
 DISCORD_TOKEN = os.getenv("DISCORD_TOKEN")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 
-MODEL = os.getenv(
-    "GEMINI_MODEL",
-    "gemini-3.8-flash-lite"
-)
+MODEL = os.getenv("GEMINI_MODEL") or "gemini-3.8-flash-lite"
+GEMINI_FALLBACK_MODEL = os.getenv("GEMINI_FALLBACK_MODEL") or None
+GEMINI_SECONDARY_MODEL = os.getenv("GEMINI_SECONDARY_MODEL") or None
 
 SYSTEM_INSTRUCTION = (
     """
