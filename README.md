@@ -7,9 +7,9 @@ FoxAI là bot Discord viết bằng Python. Bot trả lời bằng Gemini và c�
 - Chỉ trả lời khi được tag hoặc khi người dùng trả lời một tin nhắn của FoxAI.
 - Dùng Gemini với model chính, model dự phòng và model dự phòng thứ hai.
 - Ghép tên kênh Discord với tên lớp trong MongoDB. Ví dụ `cntt-k4b` khớp với lớp `CNTT K4B`.
-- Trước khi đọc dữ liệu sinh viên, Gemini chọn các trường cần thiết. FoxAI chỉ cho phép truy vấn các trường trong schema sinh viên.
+- Trước khi tra cứu quỹ hoặc sinh viên, Gemini chọn nguồn và các trường cần đọc. Sau đó Gemini nhận câu hỏi gốc cùng các dòng MongoDB để lọc hoặc phân tích.
 - Có thể yêu cầu lọc theo ngày sinh, giới tính hoặc thông tin khác; cũng có thể yêu cầu toàn bộ các trường hồ sơ được hỗ trợ.
-- Giới hạn dữ liệu gửi Gemini ở tối đa 300 hồ sơ và 24.000 ký tự JSON. Nếu dữ liệu bị cắt, FoxAI báo cho Gemini rằng kết quả có thể chưa đầy đủ.
+- Các yêu cầu lọc từng dòng được xử lý theo lô, tối đa 60 dòng và 16.000 ký tự JSON mỗi lượt. FoxAI gộp kết quả trước khi giới hạn hiển thị. Nếu yêu cầu phân tích toàn bộ dữ liệu vượt một lô, FoxAI sẽ đề nghị thu hẹp phạm vi.
 - Chia câu trả lời dài thành nhiều tin nhắn Discord.
 - Có thể ghi giao dịch và đóng quỹ hàng loạt trong phòng Discord khớp tên lớp.
 

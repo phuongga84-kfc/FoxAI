@@ -85,6 +85,14 @@ async def list_funds(class_id):
     return [item async for item in database["funds"].find({"classId": class_id}).sort("name", 1)]
 
 
+async def list_fund_transactions(class_id, fund_ids, limit):
+    cursor = database["fund_transactions"].find(
+        {"classId": class_id, "fundId": {"$in": fund_ids}},
+        {"fundId": 1, "occurredAt": 1, "type": 1, "amount": 1, "description": 1},
+    ).sort([("occurredAt", -1), ("_id", -1)]).limit(limit)
+    return [item async for item in cursor]
+
+
 async def list_rounds(fund_id):
     return [item async for item in database["fund_rounds"].find({"fundId": fund_id}).sort("createdAt", -1)]
 

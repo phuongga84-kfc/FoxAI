@@ -26,6 +26,11 @@ def _key(message):
     return (message.guild.id, message.channel.id, message.author.id)
 
 
+def has_pending_fund_action(message):
+    key = _key(message)
+    return key in draft_actions or key in payment_name_confirmations
+
+
 def _is_write_request(text):
     lowered = text.casefold()
     return any(term in lowered for term in (
@@ -122,13 +127,13 @@ async def _reply_lines(message, lines, limit=1850):
     if current:
         chunks.append(current)
     if chunks:
-        await message.reply(chunks[0])
+        await message.reply(chunks[0], allowed_mentions=discord.AllowedMentions.none())
         for chunk in chunks[1:]:
-            await message.channel.send(chunk)
+            await message.channel.send(chunk, allowed_mentions=discord.AllowedMentions.none())
 
 
 async def handle_fund_message(message, prompt):
-    """Handle only supported fund write actions; returns whether it replied."""
+    """Handle supported fund requests and return whether the bot replied."""
     if message.guild is None:
         return False
 
@@ -211,19 +216,14 @@ async def handle_fund_message(message, prompt):
         await message.reply("FoxAI không hỗ trợ xóa quỹ, giao dịch hoặc khoản đóng quỹ. Bạn hãy đăng nhập website FoxLabs để thực hiện thao tác xóa.")
         return True
 
-    if draft and plan.get("action") == "NONE":
-        plan["action"] = draft["data"].get("action")
-    plan["action"] = plan.get("action") or (draft or {}).get("data", {}).get("action")
-    draft_actions.pop(key, None)
+    if plan["action"] == "ANNOUNCE_UNPAID":
+        draft_actions.pop(key, None)
+        return await _list_unpaid(message, classroom, funds, plan, announce=True)
 
-    if plan.get("action") == "LIST_FUNDS":
-        if not funds:
-            await message.reply(f"Lớp {classroom['name']} hiện chưa có quỹ nào.")
-        else:
-            await _reply_lines(message, [f"Các quỹ của lớp {classroom['name']}:"] + [f"• {fund['name']}" for fund in funds])
+    if plan["action"] not in {"ADD_TRANSACTION", "BULK_MARK_PAID"}:
+        await message.reply("Mình chưa xác định được thao tác quỹ. Bạn diễn đạt lại giúp mình nhé.")
         return True
-    if plan.get("action") in {"LIST_UNPAID", "ANNOUNCE_UNPAID"}:
-        return await _list_unpaid(message, classroom, funds, plan, announce=plan["action"] == "ANNOUNCE_UNPAID")
+    draft_actions.pop(key, None)
 
     if plan["action"] == "BULK_MARK_PAID":
         fund, round_item, reason = _resolve_bulk_target(funds, fund_context, plan)

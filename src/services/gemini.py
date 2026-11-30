@@ -63,6 +63,18 @@ class ChatSession:
         return await self.chat.send_message(prompt)
 
 
+async def generate_structured(prompt, schema, validate):
+    async def generate(model):
+        response = await client.aio.models.generate_content(
+            model=model,
+            contents=prompt,
+            config={"response_mime_type": "application/json", "response_schema": schema, "temperature": 0},
+        )
+        return validate(json.loads(response.text or "null"))
+
+    return await _with_model_fallback(generate)
+
+
 def create_chat(model=None):
     return ChatSession(model or _active_model)
 
@@ -160,7 +172,7 @@ async def plan_fund_action(prompt, prior_draft=None, fund_context=None):
     schema = {
         "type": "OBJECT",
         "properties": {
-            "action": {"type": "STRING", "enum": ["NONE", "LIST_FUNDS", "LIST_UNPAID", "ANNOUNCE_UNPAID", "ADD_TRANSACTION", "BULK_MARK_PAID", "DELETE_REQUEST"]},
+            "action": {"type": "STRING", "enum": ["NONE", "LIST_FUNDS", "LIST_TRANSACTIONS", "CHECK_UNUSUAL_TRANSACTIONS", "LIST_UNPAID", "ANNOUNCE_UNPAID", "ADD_TRANSACTION", "BULK_MARK_PAID", "DELETE_REQUEST"]},
             "fund_name": {"type": "STRING"},
             "round_name": {"type": "STRING"},
             "transaction_type": {"type": "STRING", "enum": ["INCOME", "EXPENSE", "UNKNOWN"]},
@@ -178,6 +190,8 @@ Phân loại yêu cầu FoxAI quản lý quỹ và chỉ trích xuất dữ li�
 Trước khi phân tích, dùng danh sách quỹ/đợt bên dưới làm dữ liệu chuẩn. Chọn chính xác tên từ danh sách, không tự bịa tên.
 Nếu yêu cầu đóng quỹ không chỉ rõ đợt và danh sách có đúng một đợt open=true trong quỹ phù hợp, chọn đợt đó.
 Chọn LIST_FUNDS khi người dùng hỏi tên/các quỹ đang có trong lớp.
+Chọn CHECK_UNUSUAL_TRANSACTIONS khi người dùng hỏi có giao dịch bất thường, đáng ngờ hoặc khoản tiền nào cao khác thường không, kể cả khi đang trả lời danh sách giao dịch.
+Chỉ chọn LIST_TRANSACTIONS khi người dùng muốn xem sổ hoặc liệt kê giao dịch mà không yêu cầu phân tích. Với hai thao tác đọc này, để trống fund_name nếu người dùng không nêu tên quỹ và không lấy tên quỹ từ bản nháp ghi dữ liệu.
 Chọn LIST_UNPAID khi người dùng hỏi danh sách người chưa đóng/nộp quỹ.
 Chọn ANNOUNCE_UNPAID khi người dùng muốn đăng thông báo/nhắc những người chưa đóng quỹ theo hạn; lấy hạn đóng thành YYYY-MM-DD.
 Chỉ chọn ADD_TRANSACTION khi người dùng muốn ghi khoản thu/chi vào quỹ.
@@ -218,7 +232,7 @@ Tin nhắn mới: {prompt}
     raw_action = raw_result.get("action")
     if isinstance(raw_action, dict):
         raw_action = next((raw_action[key] for key in ("value", "name", "action") if isinstance(raw_action.get(key), str)), None)
-    allowed_actions = {"LIST_FUNDS", "LIST_UNPAID", "ANNOUNCE_UNPAID", "ADD_TRANSACTION", "BULK_MARK_PAID", "DELETE_REQUEST", "NONE"}
+    allowed_actions = {"LIST_FUNDS", "LIST_TRANSACTIONS", "CHECK_UNUSUAL_TRANSACTIONS", "LIST_UNPAID", "ANNOUNCE_UNPAID", "ADD_TRANSACTION", "BULK_MARK_PAID", "DELETE_REQUEST", "NONE"}
     action = raw_action.strip().upper() if isinstance(raw_action, str) else "NONE"
     if action not in allowed_actions:
         action = "NONE"
@@ -265,7 +279,7 @@ Tin nhắn mới: {prompt}
         "deadline": text_field("deadline"),
         "student_refs": safe_refs,
     }
-    if prior_draft:
+    if prior_draft and action not in {"LIST_TRANSACTIONS", "CHECK_UNUSUAL_TRANSACTIONS"}:
         if result.get("action") == "NONE":
             result["action"] = prior_draft.get("action", "NONE")
         for field in ("fund_name", "round_name", "amount", "description", "occurred_at", "deadline"):
