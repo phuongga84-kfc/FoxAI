@@ -46,7 +46,7 @@ def _string_array():
 
 
 async def plan_class_request(question):
-    sources = [*FIELDS, "FUND_OPERATION", "CHAT"]
+    sources = [*FIELDS, "FUND_OPERATION", "FUND_MAINTENANCE", "CHAT"]
     schema = _object_schema({
         "source": {"type": "STRING", "enum": sources},
         "mode": {"type": "STRING", "enum": list(MODES)},
@@ -80,7 +80,8 @@ async def plan_class_request(question):
 Chỉ phân loại câu hỏi, không trả lời và không lọc dữ liệu ở lượt này.
 TRANSACTIONS = xem/lọc/phân tích giao dịch; FUNDS = xem quỹ; ROUNDS = xem đợt;
 PAYMENTS = hỏi người đã/chưa đóng hoặc trạng thái nộp; STUDENTS = tra cứu hồ sơ sinh viên.
-FUND_OPERATION = yêu cầu ghi giao dịch, đánh dấu đã đóng, xóa hoặc đăng thông báo.
+FUND_OPERATION = yêu cầu ghi giao dịch mới, đánh dấu đã đóng hoặc đăng thông báo.
+FUND_MAINTENANCE = yêu cầu sửa hoặc xóa giao dịch, quỹ hay khoản đóng đã có, kể cả yêu cầu nói gián tiếp.
 Ví dụ “Mua hoa 200k” là FUND_OPERATION, “ai đã đóng” là PAYMENTS.
 CHAT = trò chuyện, hoặc tin nhắn ngắn chưa đủ ý như trả lời một bản nháp.
 SELECT = chọn từng dòng độc lập, ví dụ “giao dịch lớn hơn 500k”, kể cả câu có lỗi gõ.
@@ -144,6 +145,7 @@ async def _read_rows(class_id, plan):
         projection["roundId"] = 1
         cursor = database["fund_payments"].find(scope, projection).sort("studentCode", 1)
     else:
+        scope["deletedAt"] = {"$exists": False}
         cursor = database["fund_transactions"].find(scope, projection).sort([("occurredAt", -1), ("_id", -1)])
     async with cursor:
         async for row in cursor:

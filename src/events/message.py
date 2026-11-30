@@ -4,7 +4,12 @@ import traceback
 
 from services.chat import get_chat, get_lock, set_chat
 from services.class_lookup import FIELDS, answer_class_lookup, plan_class_request
-from services.fund_actions import handle_fund_message, has_pending_fund_action
+from services.fund_actions import (
+    FUND_MAINTENANCE_REPLY,
+    handle_fund_message,
+    has_pending_fund_action,
+    is_fund_maintenance_request,
+)
 from services.gemini import send_message
 
 
@@ -84,8 +89,14 @@ async def on_message(bot, message):
 
         try:
             if message.guild:
+                if is_fund_maintenance_request(prompt):
+                    await message.reply(FUND_MAINTENANCE_REPLY)
+                    return
                 async with message.channel.typing():
                     plan = await plan_class_request(prompt)
+                    if plan["source"] == "FUND_MAINTENANCE":
+                        await message.reply(FUND_MAINTENANCE_REPLY)
+                        return
                     if plan["source"] in FIELDS:
                         await answer_class_lookup(message, prompt, plan, split_message)
                         return

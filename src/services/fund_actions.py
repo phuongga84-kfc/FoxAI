@@ -18,6 +18,7 @@ from services.database import (
 from services.gemini import VIETNAM_TZ, plan_fund_action
 
 PENDING_TTL_SECONDS = 5 * 60
+FUND_MAINTENANCE_REPLY = "Bạn mở mục Quỹ lớp trên website FoxLabs để sửa hoặc xóa giao dịch nhé. Khoản thu tự tạo được quản lý trong tab Đợt đóng quỹ."
 draft_actions = {}
 payment_name_confirmations = {}
 
@@ -41,11 +42,12 @@ def _is_write_request(text):
     ))
 
 
-def _is_fund_delete_request(text):
+def is_fund_maintenance_request(text):
     lowered = text.casefold()
     asks_delete = any(term in lowered for term in ("xóa", "xoá", "xoa", "delete", "gỡ"))
     mentions_fund = any(term in lowered for term in ("quỹ", "giao dịch", "khoản", "đợt đóng", "đóng quỹ"))
-    return asks_delete and mentions_fund
+    asks_edit = re.search(r"\b(?:sửa|chỉnh sửa|sua|edit)\s+(?:(?:giúp|hộ|lại)\s+)*(?:giao dịch|giao dich|khoản thu|khoản chi)\b", lowered)
+    return bool(asks_edit or (asks_delete and mentions_fund))
 
 
 def _is_unpaid_announcement_request(text):
@@ -137,8 +139,8 @@ async def handle_fund_message(message, prompt):
     if message.guild is None:
         return False
 
-    if _is_fund_delete_request(prompt):
-        await message.reply("FoxAI không hỗ trợ xóa quỹ, giao dịch hoặc khoản đóng quỹ. Bạn hãy đăng nhập website FoxLabs để thực hiện thao tác xóa.")
+    if is_fund_maintenance_request(prompt):
+        await message.reply(FUND_MAINTENANCE_REPLY)
         return True
 
     key = _key(message)
@@ -213,7 +215,7 @@ async def handle_fund_message(message, prompt):
         return False
 
     if plan.get("action") == "DELETE_REQUEST":
-        await message.reply("FoxAI không hỗ trợ xóa quỹ, giao dịch hoặc khoản đóng quỹ. Bạn hãy đăng nhập website FoxLabs để thực hiện thao tác xóa.")
+        await message.reply(FUND_MAINTENANCE_REPLY)
         return True
 
     if plan["action"] == "ANNOUNCE_UNPAID":
