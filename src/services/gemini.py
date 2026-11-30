@@ -155,40 +155,47 @@ Yêu cầu người dùng:
     return needs_student_data, selected
 
 
-async def plan_fund_action(prompt, prior_draft=None):
+async def plan_fund_action(prompt, prior_draft=None, fund_context=None):
     """Trích xuất yêu cầu quỹ thành dữ liệu có cấu trúc; không tự ghi database."""
     schema = {
         "type": "OBJECT",
         "properties": {
-            "action": {"type": "STRING", "enum": ["NONE", "LIST_FUNDS", "LIST_UNPAID", "ADD_TRANSACTION", "BULK_MARK_PAID"]},
+            "action": {"type": "STRING", "enum": ["NONE", "LIST_FUNDS", "LIST_UNPAID", "ANNOUNCE_UNPAID", "ADD_TRANSACTION", "BULK_MARK_PAID", "DELETE_REQUEST"]},
             "fund_name": {"type": "STRING"},
             "round_name": {"type": "STRING"},
             "transaction_type": {"type": "STRING", "enum": ["INCOME", "EXPENSE", "UNKNOWN"]},
             "amount": {"type": "STRING"},
             "description": {"type": "STRING"},
             "occurred_at": {"type": "STRING"},
+            "deadline": {"type": "STRING"},
             "student_refs": {"type": "ARRAY", "items": {"type": "STRING"}},
         },
-        "required": ["action", "fund_name", "round_name", "transaction_type", "amount", "description", "occurred_at", "student_refs"],
+        "required": ["action", "fund_name", "round_name", "transaction_type", "amount", "description", "occurred_at", "deadline", "student_refs"],
     }
     prior_draft_json = json.dumps(prior_draft or dict(), ensure_ascii=False)
     planning_prompt = f"""
 Phân loại yêu cầu FoxAI quản lý quỹ và chỉ trích xuất dữ liệu, KHÔNG thực hiện thao tác.
+Trước khi phân tích, dùng danh sách quỹ/đợt bên dưới làm dữ liệu chuẩn. Chọn chính xác tên từ danh sách, không tự bịa tên.
+Nếu yêu cầu đóng quỹ không chỉ rõ đợt và danh sách có đúng một đợt open=true trong quỹ phù hợp, chọn đợt đó.
 Chọn LIST_FUNDS khi người dùng hỏi tên/các quỹ đang có trong lớp.
 Chọn LIST_UNPAID khi người dùng hỏi danh sách người chưa đóng/nộp quỹ.
+Chọn ANNOUNCE_UNPAID khi người dùng muốn đăng thông báo/nhắc những người chưa đóng quỹ theo hạn; lấy hạn đóng thành YYYY-MM-DD.
 Chỉ chọn ADD_TRANSACTION khi người dùng muốn ghi khoản thu/chi vào quỹ.
 Chỉ chọn BULK_MARK_PAID khi người dùng muốn xác nhận đã thu tiền cho một danh sách sinh viên trong một đợt.
+Chọn DELETE_REQUEST khi người dùng muốn xóa quỹ, giao dịch hoặc dữ liệu đóng quỹ; không có thao tác xóa nào được thực hiện.
 Không chọn bulk chỉ vì người dùng hỏi ai đã đóng/chưa đóng. Trường hợp khác chọn NONE.
 Trích xuất đúng tên quỹ và tên đợt nếu có. transaction_type là INCOME cho khoản thu, EXPENSE cho khoản chi, UNKNOWN nếu chưa rõ.
-amount là số nguyên VND dưới dạng chuỗi chỉ gồm chữ số; nếu không có thì để chuỗi rỗng.
+amount là số tiền quy đổi sang VND, dạng chuỗi chỉ gồm chữ số (ví dụ 200k thành 200000, 1,5 triệu thành 1500000); nếu không có thì để chuỗi rỗng.
+Các câu ngắn như “Mua hoa 200k” là khoản EXPENSE, nội dung “Mua hoa”; câu như “Thu tiền áo 50k” là khoản INCOME. Không đòi người dùng phải nói “ghi giao dịch”.
 occurred_at là thời điểm ISO-8601 nếu người dùng nêu, nếu không thì để chuỗi rỗng.
 Thời gian hiện tại ở Việt Nam là {datetime.now(VIETNAM_TZ).isoformat(timespec="minutes")}.
-student_refs chỉ chứa những mã sinh viên hoặc họ tên cụ thể mà người dùng chỉ định; không tự thêm sinh viên.
+student_refs giữ đúng các mã sinh viên hoặc tên đầy đủ/tên rút gọn mà người dùng nhắc đến, kể cả một tên riêng như “Lan”; không tự thêm sinh viên. Việc đối chiếu tên một phần sẽ do ứng dụng làm và yêu cầu người dùng chọn/xác nhận các kết quả.
 description là nội dung giao dịch; nếu không có thì để chuỗi rỗng.
 Nếu có dữ liệu yêu cầu trước đó, hãy gộp thông tin mới với dữ liệu đó, giữ lại trường cũ khi tin nhắn mới chỉ bổ sung một phần. Tin nhắn mới nhất có ưu tiên khi sửa một trường.
 Chỉ trả JSON phù hợp schema, không đoán trường còn thiếu.
 
 Dữ liệu đang thu thập: {prior_draft_json}
+Các quỹ và đợt hiện có trong lớp (JSON): {json.dumps(fund_context or [], ensure_ascii=False)}
 Tin nhắn mới: {prompt}
 """
     response = await _with_model_fallback(
@@ -211,7 +218,7 @@ Tin nhắn mới: {prompt}
     raw_action = raw_result.get("action")
     if isinstance(raw_action, dict):
         raw_action = next((raw_action[key] for key in ("value", "name", "action") if isinstance(raw_action.get(key), str)), None)
-    allowed_actions = {"LIST_FUNDS", "LIST_UNPAID", "ADD_TRANSACTION", "BULK_MARK_PAID", "NONE"}
+    allowed_actions = {"LIST_FUNDS", "LIST_UNPAID", "ANNOUNCE_UNPAID", "ADD_TRANSACTION", "BULK_MARK_PAID", "DELETE_REQUEST", "NONE"}
     action = raw_action.strip().upper() if isinstance(raw_action, str) else "NONE"
     if action not in allowed_actions:
         action = "NONE"
@@ -255,12 +262,13 @@ Tin nhắn mới: {prompt}
         "amount": text_field("amount"),
         "description": text_field("description"),
         "occurred_at": text_field("occurred_at"),
+        "deadline": text_field("deadline"),
         "student_refs": safe_refs,
     }
     if prior_draft:
         if result.get("action") == "NONE":
             result["action"] = prior_draft.get("action", "NONE")
-        for field in ("fund_name", "round_name", "amount", "description", "occurred_at"):
+        for field in ("fund_name", "round_name", "amount", "description", "occurred_at", "deadline"):
             if not result.get(field):
                 result[field] = prior_draft.get(field, "")
         if result.get("transaction_type") == "UNKNOWN":

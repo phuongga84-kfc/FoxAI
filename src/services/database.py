@@ -89,6 +89,29 @@ async def list_rounds(fund_id):
     return [item async for item in database["fund_rounds"].find({"fundId": fund_id}).sort("createdAt", -1)]
 
 
+async def list_fund_context(class_id):
+    """Load the available funds and collection-round state before intent selection."""
+    funds = await list_funds(class_id)
+    context = []
+    for fund in funds:
+        rounds = await list_rounds(fund["_id"])
+        round_context = []
+        for round_item in rounds:
+            query = {"fundId": fund["_id"], "roundId": round_item["_id"], "classId": class_id}
+            unpaid_count = await database["fund_payments"].count_documents({**query, "paid": False})
+            payment_count = await database["fund_payments"].count_documents(query)
+            round_context.append({
+                "id": str(round_item["_id"]),
+                "name": round_item.get("name", ""),
+                "amount": round_item.get("amount", 0),
+                "unpaidCount": unpaid_count,
+                "paymentCount": payment_count,
+                "open": unpaid_count > 0,
+            })
+        context.append({"id": str(fund["_id"]), "name": fund.get("name", ""), "rounds": round_context})
+    return funds, context
+
+
 async def add_fund_transaction(fund, transaction, discord_user):
     """Ghi giao dịch thủ công từ FoxAI vào cùng collection với website."""
     actor_name = discord_user.display_name or discord_user.name
