@@ -1,6 +1,9 @@
 import discord
+import mimetypes
 import re
 import traceback
+
+from google.genai import types
 
 from services.chat import get_chat, get_lock, set_chat
 from services.class_lookup import FIELDS, answer_class_lookup, plan_class_request
@@ -11,6 +14,21 @@ from services.fund_actions import (
     is_fund_maintenance_request,
 )
 from services.gemini import send_message
+
+
+IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
+MAX_IMAGE_BYTES = 10 * 1024 * 1024
+
+
+def image_attachments(attachments):
+    images = []
+    for attachment in attachments:
+        mime = (attachment.content_type or "").partition(";")[0].strip().lower()
+        if mime in ("", "application/octet-stream"):
+            mime = mimetypes.guess_type(attachment.filename)[0] or ""
+        if mime.startswith("image/"):
+            images.append((attachment, mime))
+    return images
 
 
 def split_message(text, limit=1900):
@@ -78,6 +96,15 @@ async def on_message(bot, message):
         message.content
     ).strip()
 
+    images = image_attachments(message.attachments)
+    if any(mime not in IMAGE_TYPES for _, mime in images):
+        await message.reply("Bạn gửi lại ảnh dưới dạng JPG, PNG hoặc WebP nhé.")
+        return
+    if sum(attachment.size for attachment, _ in images) > MAX_IMAGE_BYTES:
+        await message.reply("Tổng dung lượng ảnh vượt 10 MiB. Bạn giảm kích thước hoặc chia ảnh thành nhiều tin nhắn nhé.")
+        return
+    if images and not prompt:
+        prompt = "Hãy mô tả ảnh và đọc phần chữ nhìn thấy được."
     if not prompt:
         await message.reply("Bạn muốn hỏi gì?")
         return
@@ -88,7 +115,7 @@ async def on_message(bot, message):
     async with lock:
 
         try:
-            if message.guild:
+            if message.guild and not images:
                 if is_fund_maintenance_request(prompt):
                     await message.reply(FUND_MAINTENANCE_REPLY)
                     return
@@ -116,7 +143,17 @@ async def on_message(bot, message):
                     Câu hỏi:
                     {prompt}
                     """
-                answer, chat = await send_message(chat, context)
+                contents = context
+                if images:
+                    contents = [context]
+                    for attachment, mime in images:
+                        try:
+                            data = await attachment.read()
+                        except discord.HTTPException:
+                            await message.reply("FoxAI không tải được ảnh từ Discord. Bạn đính kèm lại ảnh nhé.")
+                            return
+                        contents.append(types.Part.from_bytes(data=data, mime_type=mime))
+                answer, chat = await send_message(chat, contents)
                 set_chat(channel_id, chat)
 
             parts = split_message(answer)

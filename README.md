@@ -5,6 +5,7 @@ FoxAI là bot Discord viết bằng Python. Bot trả lời bằng Gemini và c�
 ## Tính năng
 
 - Chỉ trả lời khi được tag hoặc khi người dùng trả lời một tin nhắn của FoxAI.
+- Đọc ảnh JPG, PNG và WebP đính kèm, tối đa 10 MiB tổng cộng mỗi tin nhắn. Ví dụ, gửi ảnh kèm `@FoxAI Trong ảnh ghi gì?`. Nếu chỉ tag bot và gửi ảnh, FoxAI sẽ mô tả ảnh và đọc phần chữ nhìn thấy được.
 - Dùng Gemini với model chính, model dự phòng và model dự phòng thứ hai.
 - Ghép tên kênh Discord với tên lớp trong MongoDB. Ví dụ `cntt-k4b` khớp với lớp `CNTT K4B`.
 - Trước khi tra cứu quỹ hoặc sinh viên, Gemini chọn nguồn và các trường cần đọc. Sau đó Gemini nhận câu hỏi gốc cùng các dòng MongoDB để lọc hoặc phân tích.
